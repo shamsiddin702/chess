@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <title>Weapon Guard - AI Levels</title>
+    <style>
+        :root { --bg: #121212; --cell-l: #f0d9b5; --cell-d: #b58863; }
+        body { margin: 0; display: flex; justify-content: center; align-items: center; height: 100vh; background: var(--bg); font-family: 'Arial Black', sans-serif; overflow: hidden; color: white; }
+        #app { background: #2c3e50; padding: 25px; border-radius: 20px; text-align: center; box-shadow: 0 0 50px rgba(0,0,0,0.8); width: 480px; position: relative; border: 3px solid #34495e; }
+        
+        #board { display: grid; grid-template-columns: repeat(8, 55px); grid-template-rows: repeat(8, 55px); border: 5px solid #000; margin: 15px auto; display: none; }
+        .cell { width: 55px; height: 55px; display: flex; justify-content: center; align-items: center; font-size: 35px; cursor: pointer; }
+        .light { background-color: var(--cell-l); }
+        .dark { background-color: var(--cell-d); }
+        .selected { background-color: #f1c40f !important; border: 2px solid white; box-sizing: border-box; }
+        .piece { user-select: none; transition: 0.2s; pointer-events: none; }
+        .white-p { color: #fff; text-shadow: 0 0 5px #000; }
+        .black-p { color: #000; text-shadow: 0 0 3px #fff; }
+
+        .btn { width: 100%; padding: 14px; margin: 8px 0; border: none; border-radius: 10px; cursor: pointer; font-weight: bold; background: #3498db; color: white; font-size: 17px; transition: 0.2s; }
+        .btn:hover { background: #2980b9; transform: scale(1.02); }
+        .btn-imp { background: #e74c3c; border: 2px solid #fff; box-shadow: 0 0 15px #e74c3c; }
+        .hidden { display: none; }
+
+        /* EFFEKTLAR */
+        #overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.97); display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 1000; }
+        .big-icon { font-size: 180px; margin-bottom: 20px; }
+        .win-anim { animation: bounce 1s infinite; }
+        .lose-anim { animation: shake 0.4s infinite; }
+        @keyframes bounce { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.2); } }
+        @keyframes shake { 0% { transform: rotate(0); } 25% { transform: rotate(15deg); } 75% { transform: rotate(-15deg); } }
+
+        .small-emoji { position: absolute; font-size: 30px; animation: flyUp 1.2s forwards; pointer-events: none; z-index: 500; }
+        @keyframes flyUp { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-120px); opacity: 0; } }
+    </style>
+</head>
+<body>
+
+<div id="overlay">
+    <div id="res-icon"></div>
+    <h1 id="res-text" style="font-size: 35px; text-align: center; padding: 0 20px;"></h1>
+    <button class="btn" style="width: 250px;" onclick="location.reload()">MENUGA QAYTISH</button>
+</div>
+
+<div id="app">
+    <div id="step-game" class="menu">
+        <h1>O'YIN TURI</h1>
+        <button class="btn" onclick="next('game', 'Chess')">♟ SHAXMAT</button>
+        <button class="btn" onclick="next('game', 'Checkers')">⚪ SHASHKA</button>
+    </div>
+
+    <div id="step-diff" class="menu hidden">
+        <h1>BOT DARAJASI</h1>
+        <button class="btn" onclick="next('diff', 'Easy')">Oson (Easy)</button>
+        <button class="btn" onclick="next('diff', 'Medium')">O'rtacha (Medium)</button>
+        <button class="btn" onclick="next('diff', 'Hard')">Qiyin (Hard)</button>
+        <button class="btn btn-imp" onclick="next('diff', 'Impossible')">INPOSIBLE (💀)</button>
+    </div>
+
+    <div id="play-area" class="hidden">
+        <div id="status" style="color:#f1c40f; margin-bottom: 10px;">Sizning navbatingiz (Oqlar)</div>
+        <div id="board"></div>
+    </div>
+</div>
+
+<script>
+    let conf = { game: '', diff: '' };
+    let turn = 'w', board = [], sel = null;
+    const PIECES = { w:{p:'♙',r:'♖',n:'♘',b:'♗',q:'♕',k:'♔',s:'⚪'}, b:{p:'♟',r:'♜',n:'♞',b:'♝',q:'♛',k:'♚',s:'⚫'} };
+
+    function next(step, val) {
+        conf[step] = val;
+        document.querySelectorAll('.menu').forEach(m => m.classList.add('hidden'));
+        if(step === 'game') document.getElementById('step-diff').classList.remove('hidden');
+        else start();
+    }
+
+    function start() {
+        document.getElementById('play-area').classList.remove('hidden');
+        document.getElementById('board').style.display = 'grid';
+        init();
+    }
+
+    function init() {
+        for(let r=0; r<8; r++) {
+            board[r] = Array(8).fill(null);
+            for(let c=0; c<8; c++) {
+                if(conf.game === 'Checkers') {
+                    if((r+c)%2 !== 0 && (r<3 || r>4)) board[r][c] = {c: r<3?'b':'w', t:'s'};
+                } else {
+                    if(r===1 || r===6) board[r][c] = {c: r===1?'b':'w', t:'p'};
+                    if(r===0 || r===7) {
+                        let clr = r===0 ? 'b' : 'w';
+                        let row = ['r','n','b','q','k','b','n','r'];
+                        board[r][c] = {c:clr, t:row[c]};
+                    }
+                }
+            }
+        }
+        render();
+    }
+
+    function render() {
+        const bDiv = document.getElementById('board'); bDiv.innerHTML = '';
+        for(let r=0; r<8; r++) {
+            for(let c=0; c<8; c++) {
+                let cell = document.createElement('div');
+                cell.className = `cell ${(r+c)%2===0 ? 'light' : 'dark'} ${sel && sel.r===r && sel.c===c ? 'selected' : ''}`;
+                if(board[r][c]) {
+                    let s = document.createElement('span');
+                    s.className = `piece ${board[r][c].c==='w'?'white-p':'black-p'}`;
+                    s.innerText = PIECES[board[r][c].c][board[r][c].t];
+                    cell.appendChild(s);
+                }
+                cell.onclick = () => { if(turn==='w') click(r,c); };
+                bDiv.appendChild(cell);
+            }
+        }
+    }
+
+    function click(r,c) {
+        let p = board[r][c];
+        if(p && p.c === 'w') sel = {r,c};
+        else if(sel) {
+            if(check(sel.r, sel.c, r, c)) move(sel.r, sel.c, r, c);
+            else sel = null;
+        }
+        render();
+    }
+
+    function check(fr, fc, tr, tc) {
+        let p = board[fr][fc]; let target = board[tr][tc];
+        if(target && target.c === p.c) return false;
+        let dr = tr - fr, dc = tc - fc, ar = Math.abs(dr), ac = Math.abs(dc);
+        if(conf.game === 'Checkers') {
+            if(target || (tr+tc)%2 === 0) return false;
+            if(ar === 1 && ac === 1) return p.c==='w' ? dr===-1 : dr===1;
+            if(ar === 2 && ac === 2) {
+                let mr = (fr+tr)/2, mc = (fc+tc)/2;
+                return board[mr][mc] && board[mr][mc].c !== p.c;
+            }
+            return false;
+        }
+        switch(p.t) {
+            case 'p': let d = p.c==='w'?-1:1; 
+                if(fc===tc && !target) return (dr===d || (dr===2*d && (fr===6||fr===1) && !board[fr+d][fc]));
+                return (ar===1 && ac===1 && dr===d && target);
+            case 'r': return (fr===tr || fc===tc) && path(fr,fc,tr,tc);
+            case 'n': return (ar===2 && ac===1) || (ar===1 && ac===2);
+            case 'b': return ar===ac && path(fr,fc,tr,tc);
+            case 'q': return (ar===ac || fr===tr || fc===tc) && path(fr,fc,tr,tc);
+            case 'k': return ar<=1 && ac<=1;
+        }
+        return false;
+    }
+
+    function path(fr,fc,tr,tc) {
+        let rs = Math.sign(tr-fr), cs = Math.sign(tc-fc);
+        let r=fr+rs, c=fc+cs;
+        while(r!==tr || c!==tc) { if(board[r][c]) return false; r+=rs; c+=cs; }
+        return true;
+    }
+
+    function move(fr, fc, tr, tc) {
+        let target = board[tr][tc];
+
+        // ❗ QUROLNI URISH LOGIKASI
+        if(turn === 'b' && target && target.c === 'w') {
+            if(conf.game === 'Chess' && target.t === 'k') {
+                board[tr][tc] = board[fr][fc]; board[fr][fc] = null; render();
+                return finish('lose', "QUROLINGNI BOY BERDING! 😂");
+            } else {
+                showEmoji(tr, tc); // Oddiy dona uchun kulgu
+            }
+        }
+
+        if(turn === 'w' && target && target.c === 'b' && target.t === 'k') {
+            board[tr][tc] = board[fr][fc]; board[fr][fc] = null; render();
+            return finish('win', "G'ALABA! KUBOK SENIKI! 🏆");
+        }
+
+        if(conf.game === 'Checkers' && Math.abs(tr-fr) === 2) board[(fr+tr)/2][(fc+tc)/2] = null;
+        board[tr][tc] = board[fr][fc]; board[fr][fc] = null;
+        sel = null; turn = turn==='w'?'b':'w';
+        render();
+
+        if(conf.game === 'Checkers') {
+            if(!board.flat().some(x => x && x.c === 'b')) return finish('win', "HAMMA SHAYBALARNI URDIZ! 🏆");
+            if(!board.flat().some(x => x && x.c === 'w')) return finish('lose', "SHAYBALARING TUGADI! 😂");
+        }
+
+        if(turn==='b') setTimeout(bot, 600);
+    }
+
+    function bot() {
+        let moves = [];
+        for(let r=0; r<8; r++) {
+            for(let c=0; c<8; c++) {
+                if(board[r][c] && board[r][c].c === 'b') {
+                    for(let tr=0; tr<8; tr++) {
+                        for(let tc=0; tc<8; tc++) {
+                            if(check(r,c,tr,tc)) {
+                                let s = Math.random();
+                                let target = board[tr][tc];
+                                if(target) {
+                                    if(conf.diff === 'Impossible') s += 1000;
+                                    else if(conf.diff === 'Hard') s += 100;
+                                    else if(conf.diff === 'Medium') s += 10;
+                                    if(target.t === 'k') s += 5000; // Har doim shohga intil
+                                }
+                                moves.push({fr:r, fc:c, tr, tc, s});
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if(moves.length > 0) {
+            moves.sort((a,b) => b.s - a.s);
+            let choice = (conf.diff === 'Easy') ? moves[Math.floor(Math.random()*moves.length)] : moves[0];
+            move(choice.fr, choice.fc, choice.tr, choice.tc);
+        }
+    }
+
+    function showEmoji(r, c) {
+        const e = document.createElement('div');
+        e.className = 'small-emoji';
+        e.innerText = '😂';
+        e.style.left = (c * 55 + 20) + 'px';
+        e.style.top = (r * 55 + 50) + 'px';
+        document.getElementById('app').appendChild(e);
+        setTimeout(() => e.remove(), 1200);
+    }
+
+    function finish(res, txt) {
+        const over = document.getElementById('overlay');
+        over.style.display = 'flex';
+        document.getElementById('res-text').innerText = txt;
+        document.getElementById('res-icon').innerHTML = res==='win' ? '<div class="big-icon win-anim">🏆</div>' : '<div class="big-icon lose-anim">😂</div>';
+    }
+</script>
+</body>
+</html>
